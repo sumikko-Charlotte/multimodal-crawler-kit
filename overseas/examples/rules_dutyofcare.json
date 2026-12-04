@@ -1,0 +1,6 @@
+{
+  "_comment": "相关性规则（正则，忽略大小写）。strong 与 second 同时命中、或 any_of 命中任一，即判定为相关。换事件时改这三条即可。",
+  "strong": "\\b(Australia|Australian|online safety|internet safety|social media ban|eSafety|age verification|duty of care|Google|Gmail|privacy)\\b",
+  "second": "\\b(duty of care|age verification|online safety|social media|platform|Gmail|email|private message|cloud storage|senate|legislation|bill|child safety|eSafety|Google|Meta|government|regulation)\\b",
+  "any_of": "duty of care|age verification|online safety act|social media ban|Australia.*(platform|Google|Gmail|privacy|bill|law|senate)|eSafety|Google.*Australia|age check|child safety|digital safety"
+}

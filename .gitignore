@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv_mc/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# 采集输出与媒体（体积大，不入库；按需在仓库目录外的事件目录中生成）
+raw/
+cleaned/
+annotated/
+media/
+data/
+MediaCrawler/
+*.zip
+*.mp4
+*.webm
+*.m4s
+*.part
+video_downloaded.txt
+downloaded.txt
+
+# 登录凭证（绝不入库）
+cookies/
+*.cookie
+.env
+.env.*
+!.env.example
+*_raw.json

@@ -1,0 +1,8 @@
+# 文本文件按平台自动处理行尾；Windows 批处理必须是 CRLF，否则可能无法正常执行
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.txt text eol=lf

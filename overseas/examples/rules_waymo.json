@@ -1,0 +1,6 @@
+{
+  "_comment": "相关性规则（正则，忽略大小写）。strong 与 second 同时命中、或 any_of 命中任一，即判定为相关。换事件时改这三条即可。",
+  "strong": "\\b(Waymo|NHTSA|self-driving|autonomous|robotaxi|driverless|school bus)\\b",
+  "second": "\\b(school bus|recall|investigation|safety|violation|stopped|Austin|software|2895|fleet|regulator|crash|incident|children|passenger|traffic)\\b",
+  "any_of": "Waymo|NHTSA|school bus|robotaxi|self-driving|autonomous vehicle|driverless|recall|autonomous.*(bus|safety|investigation)|self.driving.*(bus|recall|violation)"
+}
