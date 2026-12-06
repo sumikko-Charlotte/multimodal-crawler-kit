@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""事件交付打包（国内、国外平台同一口径）：
-- 原始版 raw/raw.json + 清洗版 cleaned/cleaned.json + 剔除名单 cleaned/dropped.json
-- 图片：帖子/笔记自带的原配图、视频缩略图，真实文件随包（media/images/ 下递归收集）
-- 视频：体积大，默认不随包，JSON 中保留编号、来源链接与元数据；另选最小的 N 个随包作为样本
-- JSON 内的媒体路径统一为包内相对路径；未随包的视频 file_path 置空
+"""事件交付打包（国内、国外平台同一口径）。包内目录按统一规范：
+  data/raw.json          原始版
+  data/cleaned.json      清洗后的最终数据
+  process/dropped.json   清洗过程文件（剔除名单）
+  media/images/…         图片：帖子/笔记自带的原配图、视频缩略图，真实文件随包
+  media/videos/…         视频：体积大，默认不随包，JSON 中保留编号、来源链接；另选最小的 N 个随包作为样本
+JSON 内的媒体路径统一为包内相对路径（media/images/…）；未随包的视频 file_path 置空。
 
 用法：
   python package_event.py --event-dir <事件目录>                # 生成在事件目录下
@@ -52,10 +54,14 @@ def walk_files(base, exts, root):
 def collect(root, video_limit):
     """收集要打包的文件。返回 (json 列表, 图片列表, 随包视频列表, 视频总数)。"""
     json_files = []
-    for rel in ["cleaned/cleaned.json", "cleaned/dropped.json", "raw/raw.json"]:
+    # (事件目录内路径, 包内路径)
+    for rel, arc in [("raw/raw.json", "data/raw.json"), ("cleaned/cleaned.json", "data/cleaned.json"),
+                     ("cleaned/dropped.json", "process/dropped.json")]:
         p = os.path.join(root, rel)
         if os.path.exists(p):
-            json_files.append((p, rel))
+            json_files.append((p, arc))
+        elif rel.endswith("dropped.json"):
+            log(f"[提示] 没有 {rel}，包内不带剔除名单")
         else:
             log(f"[警告] 缺少 {rel}，请先运行 build_*_delivery.py")
     imgs = walk_files(os.path.join(root, "media", "images"), (".jpg", ".png", ".jpeg", ".webp"), root)

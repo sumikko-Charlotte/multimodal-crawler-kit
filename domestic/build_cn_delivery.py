@@ -18,6 +18,8 @@
   topic_hit  事件相关词；帖子正文必须命中其一才保留
   评论依附于帖子：文本非空、非广告、非误命中即保留；父帖被剔除时评论一并剔除（不保留悬空评论）。
 
+视频文件体量大，默认不随包；本地留存路径与大小写在 raw/video_local_index.json（不进交付包）。
+
 MediaCrawler 的数据目录按日期累积，多个事件会写进同一个文件。用下面两个参数把本事件的数据挑出来：
   --dates     只读这些日期的文件，如 2026-12-04,2026-12-05
   --keywords  只保留这些关键词命中的帖子（与采集时 --keywords 一致，逗号分隔），评论随帖子
@@ -28,7 +30,9 @@ MediaCrawler 的数据目录按日期累积，多个事件会写进同一个文�
       --event-id E_WARMVIDEO_034 --topic-id T_SOCIAL_RIGHTS --event-name "暖心视频流量摆拍治理争议"
 """
 import os, json, glob, re, hashlib, shutil, argparse
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+
+CN_TZ = timezone(timedelta(hours=8))  # 微博、小红书时间均为北京时间
 
 IMG_EXT = (".jpg", ".png", ".jpeg", ".webp")
 VID_EXT = (".mp4", ".mov", ".webm")
@@ -81,30 +85,47 @@ def md5(s):
     return hashlib.md5(s.encode()).hexdigest()[:12]
 
 
-def ms_to_iso(v):
-    """MediaCrawler 的小红书时间是毫秒时间戳，转成可读时间；已是字符串则原样返回。"""
+def to_cn_time(v):
+    """统一成北京时间“2026-11-23 15:57:28+08:00”。
+    小红书给的是毫秒时间戳（可能是数字，也可能是数字字符串）；微博给的是上述格式的字符串。"""
+    if isinstance(v, str) and re.fullmatch(r"\d{12,}", v.strip()):
+        v = int(v.strip())
     if isinstance(v, (int, float)):
         try:
-            return datetime.fromtimestamp(v / 1000).isoformat()
+            return datetime.fromtimestamp(v / 1000, CN_TZ).strftime("%Y-%m-%d %H:%M:%S+08:00")
         except Exception:
             return None
-    return v
+    return v or None
 
 
 def blank_labels():
     return {"summary": None, "primary_function": None}
 
 
-def stage_media(root, mdir, nid, platform, source_url=None):
+def stage_media(root, mdir, nid, platform, source_url=None, image_urls=None):
     """把图片/视频复制到事件目录 media/<images|videos>/<platform>/。
-    JSON 中：图片写包内相对路径；视频体量大，只登记编号 + 来源链接 + 本地留存路径 + 大小。"""
-    imgs, vids = [], []
-    if not os.path.isdir(mdir):
-        return imgs, vids
+    JSON 中图片、视频都只登记编号 + 来源链接 + 包内相对路径（视频未随包时路径为空串）；
+    视频的本地留存路径、大小另外记入 local_index，不进交付数据。"""
+    imgs, vids, local_index = [], [], []
+    if isinstance(image_urls, str):
+        image_urls = [u.strip() for u in image_urls.split(",") if u.strip()]
+    image_urls = image_urls or []
     img_dst_dir = os.path.join(root, "media", "images", platform)
     vid_dst_dir = os.path.join(root, "media", "videos", platform)
-    for p in sorted(glob.glob(os.path.join(mdir, "*"))):
-        base = os.path.basename(p)
+    if os.path.isdir(mdir):
+        src_files = [(p, base, None) for base, p in
+                     ((os.path.basename(p), p) for p in sorted(glob.glob(os.path.join(mdir, "*"))))]
+    else:
+        # MediaCrawler 的媒体目录已清理：用事件目录里上次暂存的文件（<note_id>_原名）重建列表
+        src_files = []
+        for ddir in (img_dst_dir, vid_dst_dir):
+            for p in sorted(glob.glob(os.path.join(ddir, f"{nid}_*"))):
+                base = os.path.basename(p)[len(nid) + 1:]
+                if base and not (os.path.basename(p) == f"{nid}_"):
+                    src_files.append((p, base, ddir))
+        if src_files:
+            log(f"[提示] {platform} {nid} 的源媒体目录不存在，按事件目录里已暂存的 {len(src_files)} 个文件登记")
+    for p, base, already in src_files:
         low = p.lower()
         if low.endswith(IMG_EXT):
             os.makedirs(img_dst_dir, exist_ok=True)
@@ -115,8 +136,14 @@ def stage_media(root, mdir, nid, platform, source_url=None):
                     shutil.copy2(p, dst)
                 except OSError:
                     continue
+            # 小红书图片按 image_list 顺序下载成 _001、_002…；视频笔记的封面 _cover 对应列表第一张
+            idx = 0
+            m = re.search(r"_(\d+)\.[A-Za-z]+$", base)
+            if m:
+                idx = int(m.group(1)) - 1
+            url = image_urls[idx] if idx < len(image_urls) else None
             imgs.append({"image_id": md5(nid + base),
-                         "file_path": f"media/images/{platform}/{dst_name}"})
+                         "file_path": f"media/images/{platform}/{dst_name}", "source_url": url})
         elif low.endswith(VID_EXT):
             os.makedirs(vid_dst_dir, exist_ok=True)
             dst_name = f"{nid}_{base}"
@@ -126,14 +153,13 @@ def stage_media(root, mdir, nid, platform, source_url=None):
                     shutil.copy2(p, dst)
                 except OSError:
                     pass
+            rel = f"media/videos/{platform}/{dst_name}"
             vids.append({"video_id": md5(nid + base),
                          "source_url": source_url,
-                         "file_path": None,
-                         "local_path": f"media/videos/{platform}/{dst_name}",
-                         "file_size_bytes": os.path.getsize(p),
-                         "download_status": "downloaded_local_only",
-                         "in_delivery_package": False})
-    return imgs, vids
+                         "file_path": rel if os.path.exists(dst) else ""})
+            local_index.append({"video_id": md5(nid + base), "local_path": rel,
+                                "file_size_bytes": os.path.getsize(p)})
+    return imgs, vids, local_index
 
 
 def dedup(records):
@@ -148,7 +174,7 @@ def dedup(records):
 
 
 def load_platform(mc_data, jsonl_dirs, media_dir, platform, dates, keywords):
-    """读取一个平台的内容与评论。返回 (帖子列表, 评论列表)。"""
+    """读取一个平台的内容与评论。返回 (帖子列表, 评论列表, 目录内帖子总数)。"""
     contents, comments = [], []
     for kind, bucket in (("content", contents), ("comment", comments)):
         files = []
@@ -186,6 +212,7 @@ def main():
     keywords = [k.strip() for k in args.keywords.split(",") if k.strip()] if args.keywords else []
     want = {p.strip() for p in args.platforms.split(",") if p.strip()}
     now = datetime.now().isoformat()
+    local_index = []
 
     def is_relevant(text):
         if not text or len(text.strip()) < 2:
@@ -214,19 +241,22 @@ def main():
             if key == "weibo":
                 text = item.get("content") or ""
                 url = item.get("note_url")
-                published = item.get("create_date_time")
+                published = to_cn_time(item.get("create_date_time"))
                 content_extra = {}
             else:
                 text = ((item.get("title") or "") + " " + (item.get("desc") or "")).strip()
                 url = item.get("note_url")
-                published = ms_to_iso(item.get("time"))
+                published = to_cn_time(item.get("time"))
                 content_extra = {"title": item.get("title"), "description": item.get("desc")}
-            imgs, vids = stage_media(root, os.path.join(media_root, nid), nid, platform,
-                                     item.get("note_url") or item.get("video_url"))
+            imgs, vids, vidx = stage_media(root, os.path.join(media_root, nid), nid, platform,
+                                           item.get("video_url") or item.get("note_url"),
+                                           item.get("image_list"))
+            local_index += vidx
+            dtype = "video_post" if vids else "post"
             records.append({
                 "record_id": f"R_{prefix}_{nid}", "event_id": args.event_id, "topic_id": args.topic_id,
-                "data_type": "video_post" if vids else "post",
-                "source": {"type": "post", "platform": platform, "url": url,
+                "data_type": dtype,
+                "source": {"type": dtype, "platform": platform, "url": url,
                            "author_name": item.get("nickname"), "published_at": published,
                            "collected_at": now, "record_kind": "real_collected",
                            "source_keyword": item.get("source_keyword")},
@@ -245,7 +275,7 @@ def main():
                 "data_type": "comment",
                 "source": {"type": "comment", "platform": platform, "url": url,
                            "author_name": item.get("nickname"),
-                           "published_at": item.get("create_date_time") or ms_to_iso(item.get("create_time")),
+                           "published_at": to_cn_time(item.get("create_date_time") or item.get("create_time")),
                            "collected_at": now, "record_kind": "real_collected"},
                 "content": {"text": item.get("content") or "", "images": [], "videos": [],
                             "parent_record_id": f"R_{prefix}_{nid}" if nid else None, "context_text": None},
@@ -261,13 +291,22 @@ def main():
         log("[FAIL] 没有读到任何记录，请检查 --mc-data / --dates / --keywords")
         return 1
 
+    # 评论的 context_text = 直接回复对象，即所属帖子/笔记的正文
+    post_text = {r["record_id"]: (r["content"].get("text") or "") for r in records if r["data_type"] != "comment"}
+    for r in records:
+        if r["data_type"] == "comment" and r["content"].get("parent_record_id"):
+            r["content"]["context_text"] = post_text.get(r["content"]["parent_record_id"]) or None
+
     # 原始版：全部落盘
     os.makedirs(os.path.join(root, "raw"), exist_ok=True)
     raw_path = os.path.join(root, "raw", "raw.json")
-    json.dump({"event": {"event_id": args.event_id, "topic_id": args.topic_id, "language": "zh"},
+    json.dump({"event": {"event_id": args.event_id, "name": args.event_name,
+                         "topic_id": args.topic_id, "language": "zh"},
                "records": records},
               open(raw_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     log(f"原始版 {len(records)} 条 -> {raw_path}")
+    json.dump(local_index, open(os.path.join(root, "raw", "video_local_index.json"), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
 
     # 清洗版：相关性过滤
     kept, dropped = [], []
@@ -275,7 +314,9 @@ def main():
         text = r["content"].get("text") or ""
         ctx = r["content"].get("context_text") or ""
         is_comment = r["data_type"] == "comment"
-        keep = (is_comment and rules.clean_text(text)) or is_relevant(text) or is_relevant(ctx)
+        # 评论只看自身文本（非空、非广告、非误命中）；帖子/笔记看正文，或所属上下文
+        keep = (rules.clean_text(text) if is_comment
+                else (is_relevant(text) or is_relevant(ctx)))
         if keep:
             kept.append(r)
         else:

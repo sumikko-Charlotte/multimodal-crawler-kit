@@ -3,7 +3,7 @@
 四个平台（YouTube、X、微博、小红书）的采集、清洗、打包代码，均已用真实事件跑通。
 适用目标：给定一个争议事件，采集帖子、评论、原配图与视频，产出「原始版 + 清洗版」两份数据。
 
-- 整理：万贝　日期：2026-12-04
+- 整理：万贝　日期：2026-12-04　更新：2026-12-06（按组长《数据审核和内容反馈》同步目录规范、时间/简介口径与返工数字）
 - 运行环境：Windows + Microsoft Edge + Python 3.10 及以上（实测 3.13）
 - 仅供课题组内部研究使用；请控制采集频率，不要外传个人登录信息。
 
@@ -36,12 +36,13 @@ crawler_kit/
 │   ├── scrape_x_fast.py             X：多检索式搜索 + 原配图/视频下载
 │   ├── playwright_scrape_v2.py      X：单检索式 + 抓评论（同时是 X 的解析函数库）
 │   ├── fetch_thumbs.py              补下载 YouTube 缩略图（必做，见第四节）
+│   ├── fetch_youtube_meta.py        补抓视频页完整简介 + 绝对发布日期（必做，见第四节第2.5步）
 │   ├── fetch_video_files.py         可选：下载 YouTube 视频文件（限量）
 │   ├── download_videos.py           可选：按链接用 yt-dlp 下载视频（YouTube / X）
 │   ├── merge_youtube.py             可选：多次采集结果合并
 │   ├── config.py                    代理、清晰度等配置
 │   ├── build_en_delivery.py         转统一字段 + 清洗 + 生成原始版/清洗版/剔除名单
-│   └── examples/                    检索式样例 + 两个事件的相关性规则
+│   └── examples/                    检索式样例 + 三个事件的相关性规则
 └── domestic/                      国内平台：微博 + 小红书
     ├── setup_mediacrawler.bat       一次性：克隆 MediaCrawler 并装依赖
     ├── run_mediacrawler.bat         一键采集（平台、关键词、数量）
@@ -100,6 +101,18 @@ python fetch_thumbs.py --event-dir <事件目录>        # 补下载缩略图（
 - **`fetch_thumbs.py` 必须单独跑一次**：实测采集阶段浏览器内下载缩略图不稳定，这一步用另一种方式补齐。
 - 需要补充数据时，换个检索式文件再跑一次，输出到另一个 JSON，后面转换时一起传入即可（自动去重）。
 
+### 第 2.5 步　补抓视频页完整简介与发布日期（必做）
+
+搜索结果里的简介是预览片段（结尾常被截断成 `...`），不能直接用作正文。用下面的脚本逐个打开视频页取完整简介和绝对发布日期，输出到 `raw\youtube\watch_meta.json`，转换时通过 `--yt-meta` 传入：
+
+```powershell
+python fetch_youtube_meta.py --ids <ID列表文件> --out <事件目录>\raw\youtube\watch_meta.json
+```
+
+- `--ids` 是一个文本文件，每行一个 YouTube 视频 ID（可先从 `youtube.json` 里导出）。视频较多时可拆成几个文件分批跑，输出的 JSON 合并即可。
+- 脚本自动走环境变量 `VIDEO_PROXY` 的代理；页面渲染出的简介会把长链接截断成 `...`，脚本改从播放器初始数据 `ytInitialPlayerResponse.videoDetails.shortDescription` 取，兼容 Shorts 页。
+- 抓不到的视频会在同目录写出 `*_fails.json`，可重试。视频页偶尔返回空，偶发失败属正常。
+
 ### 第 3 步　采集 X（需要登录 cookie，仅用于搜索）
 
 取 cookie：在 Edge 里登录 x.com → 按 F12 → 「应用程序」→ 「存储」→ Cookie → `https://x.com` → 找到 `auth_token` 和 `ct0` 两项，复制它们的值。
@@ -132,12 +145,14 @@ YouTube 对批量下载有机器人检测，部分视频会返回「Sign in to c
 python build_en_delivery.py --event-dir <事件目录> ^
     --x <事件目录>\raw\x_scraped\x_multi.json ^
     --yt <事件目录>\raw\youtube\youtube.json ^
+    --yt-meta <事件目录>\raw\youtube\watch_meta.json ^
     --rules examples\rules_waymo.json ^
     --event-id E_WAYMO_026 --topic-id T_TECH_INTERNET --event-name "Waymo 校车安全召回补救调查争议"
 ```
 
 - `--x`、`--yt` 后面可以跟多个文件（多次采集的结果），按记录编号去重。
-- `--rules` 是相关性规则文件，**换事件必须换规则**，写法见第七节。
+- `--yt-meta` 传第 2.5 步的输出：视频正文改用视频页完整简介、发布时间改为 UTC 绝对日期（同 X 格式）；不传则退回搜索预览片段和相对时间，不符合项目口径，**务必传**。
+- `--rules` 是相关性规则文件，**换事件必须换规则**，写法见第七节（样例现有 `rules_dutyofcare.json`、`rules_waymo.json`、`rules_aijobs.json`）。
 
 ---
 
@@ -206,13 +221,15 @@ python package_event.py --event-dir <事件目录> --list         # 只看会打
 
 | 路径 | 内容 |
 |---|---|
-| `raw/raw.json` | 原始版：去重后的全部记录 |
-| `cleaned/cleaned.json` | 清洗版：只保留与事件相关、且父帖仍在的记录 |
-| `cleaned/dropped.json` | 剔除名单：记录编号、原因、正文前 180 字 |
+| `data/raw.json` | 原始版：去重后的全部记录 |
+| `data/cleaned.json` | 清洗版：只保留与事件相关、且父帖仍在的记录 |
+| `process/dropped.json` | 剔除名单：记录编号、原因、正文前 180 字 |
 | `media/images/…` | 帖子/评论自带的原配图、视频缩略图（真实文件） |
 | `media/videos/…` | 默认不带视频文件，只带最小的 12 个作样本 |
 
-图片在 JSON 中是包内相对路径。视频体积大，JSON 中保留编号、来源链接和元数据；未随包的视频 `file_path` 为空。
+这是组长 12-05 规定的统一目录（`data/` + `process/` + `media/`），国内、国外一致。图片在 JSON 中是包内相对路径，并带 `source_url`。视频体积大，JSON 中保留编号、来源链接和包内路径；未随包的视频 `file_path` 为空。
+
+字段口径同上：YouTube 等视频为主的帖子 `data_type`/`source.type` 标 `video_post`（X 带视频的帖子仍用 `post`）；评论 `context_text` 是**直接父记录正文**（不是楼层根评论）；发布时间 YouTube 用 UTC 绝对日期、国内平台用北京时间（`2026-11-23 15:57:28+08:00` 格式），评论相对时间按抓取时间回推、月/年为估算并在 `annotation_meta.published_time_note` 说明。
 
 ---
 
@@ -302,11 +319,11 @@ Edge 运行时 cookie 数据库被锁，会直接报错；公开视频本来就�
 
 | 事件 | 平台 | 原始 | 清洗 | 说明 |
 |---|---|---|---|---|
-| 澳大利亚平台数字注意义务法案 | YouTube | 447 | 400 | X 检索无结果，全部来自 YouTube |
+| 澳大利亚平台数字注意义务法案 | YouTube | 447 | 405 | X 检索无结果，全部来自 YouTube；补抓完整简介后有 5 条重新命中保留（原版 400） |
 | Waymo 校车安全召回补救调查 | X + YouTube | 353 | 342 | |
 | "暖心视频"流量摆拍治理争议 | 微博 442 + 小红书 322 | 1362 | 764 | 微博 8 组关键词、小红书 4 组关键词 |
 
-本包内的两个转换脚本用上述三个事件的原始采集数据重跑，结果与已交付数据逐条一致。
+2026-12-06 按组长审核反馈，三个事件各追加一个返工版交付包（命名含 `返工版_20261205`），套用上面的 `data/` + `process/` + `media/` 目录与简介/时间口径。本包内的转换脚本用三个事件的原始采集数据重跑，结果与返工版交付数据逐条一致。
 
 **本轮改动后重新实测过的**：YouTube 采集（小规模）、缩略图补下载、两个转换脚本、打包脚本（清单与已交付的三个数据包核对：JSON 与图片完全一致，中文事件完全一致；两个英文事件的原交付包未带视频样本，本脚本会按第六节口径带上 12 个）、环境自检、登录检查（调试端口未开启时的提示）、MediaCrawler 安装脚本（全新安装约 4 分钟）、采集脚本参数解析（cmd 与 PowerShell）。
 

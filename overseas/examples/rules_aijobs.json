@@ -1,0 +1,6 @@
+{
+  "_comment": "AI 对青年就业和入门岗位的影响争议（E_AIJOBS_002）：strong + second 同时命中，或 any_of 命中任一 → 相关",
+  "strong": "\\b(AI|artificial intelligence|machine learning|LLM|generative AI|automation|chatbot|Copilot)\\b",
+  "second": "\\b(entry[- ]?level|junior|graduate|young|early[- ]career|hiring|recruit|jobs?|employment|career|workforce|laid? ?off|layoff|unemploy|salary|internship|trainee|Canaries|Stanford|Yale|labor market|job market|displace|wage|fresh grad|new grad)\\b",
+  "any_of": "Canaries|entry[- ]?level|new grad|fresh grad|early[- ]career|AI.*(job|hiring|employ|career|work|unemploy|wage|salary)|(job|hiring|employ|career|work|unemploy|wage|salary).*AI|artificial intelligence|generative AI|AGI|LLM|chatbot|DeepMind|robot.*job|automation.*job|tech layoff|big tech layoff"
+}
