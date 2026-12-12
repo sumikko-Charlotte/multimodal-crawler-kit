@@ -138,9 +138,14 @@ def main():
             for i, v in enumerate(videos[:args.details], 1):
                 try:
                     page.goto(v["url"], wait_until="domcontentloaded", timeout=40000)
-                    page.wait_for_timeout(2500)
-                    page.evaluate("window.scrollTo(0, 1600)")
-                    page.wait_for_timeout(1800)
+                    page.wait_for_timeout(3500)
+                    for _ in range(3):
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        page.wait_for_timeout(1200)
+                    try:
+                        page.wait_for_selector("ytd-comment-renderer, ytd-comment-view-model", timeout=8000)
+                    except Exception:
+                        pass
                     cs = page.evaluate(JS_EXTRACT_COMMENTS)
                 except Exception as e:
                     log(f"  评论 err {v['video_id']}: {str(e)[:50]}")

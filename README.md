@@ -3,7 +3,7 @@
 四个平台（YouTube、X、微博、小红书）的采集、清洗、打包代码，均已用真实事件跑通。
 适用目标：给定一个争议事件，采集帖子、评论、原配图与视频，产出「原始版 + 清洗版」两份数据。
 
-- 整理：万贝　日期：2026-12-04　更新：2026-12-06（按组长《数据审核和内容反馈》同步目录规范、时间/简介口径与返工数字）
+- 整理：万贝　日期：2026-12-04　更新：2026-12-12（X 采集改为免登录低风险方案；旧 cookie 方案已停用）
 - 运行环境：Windows + Microsoft Edge + Python 3.10 及以上（实测 3.13）
 - 仅供课题组内部研究使用；请控制采集频率，不要外传个人登录信息。
 
@@ -14,11 +14,11 @@
 | 平台 | 工具 | 是否需要登录 | 人工介入 | 产出 |
 |---|---|---|---|---|
 | YouTube | Playwright 驱动本机 Edge | 不需要 | 无 | 视频、评论、缩略图；视频文件可选 |
-| X | Playwright 驱动本机 Edge | 搜索需要 cookie；下载公开视频不需要 | 首次取一次 cookie | 帖子、评论、原配图、视频 |
+| X | `scrape_x_safe.py`（Nitter RSS / snscrape） | **不需要登录、不使用账号 cookie** | 无 | 帖子、原配图；评论暂缺 |
 | 微博 | MediaCrawler（连已登录的 Edge） | 需要 | 每次开工启动一次调试版 Edge | 帖子、评论、原配图、视频 |
 | 小红书 | MediaCrawler（连已登录的 Edge） | 需要 | 同上，首次需扫码一次 | 笔记、评论、原配图、视频 |
 
-国外两个平台是真正零登录（X 搜索除外）；国内两个平台登录一次后批量全自动。
+国外两个平台均为零登录；国内两个平台登录一次后批量全自动。**2026-12-12 起 X 不再使用账号 cookie 抓取**：旧脚本 `scrape_x_fast.py` / `scrape_x_dom.py` 因触发风控导致账号被封，已标记为 DEPRECATED，禁止再跑；请只用下表的免登录方案并控制频率。
 
 ---
 
@@ -33,8 +33,11 @@ crawler_kit/
 ├── start_edge_debug.bat           以调试端口启动 Edge（国内平台前置步骤）
 ├── overseas/                      国外平台：YouTube + X
 │   ├── scrape_youtube_fast.py       YouTube：搜索视频 + 抓评论 + 缩略图
-│   ├── scrape_x_fast.py             X：多检索式搜索 + 原配图/视频下载
-│   ├── playwright_scrape_v2.py      X：单检索式 + 抓评论（同时是 X 的解析函数库）
+│   ├── scrape_x_safe.py             X：免登录低风险采集（Nitter RSS / snscrape，当前使用）
+│   ├── nitter_instances.txt         X：公共 Nitter 实例清单（可手工替换）
+│   ├── scrape_x_fast.py             X：【已停用】cookie 版多检索式采集，勿用
+│   ├── scrape_x_dom.py              X：【已停用】cookie 版 DOM 采集，勿用
+│   ├── playwright_scrape_v2.py      X：【已停用】cookie 解析函数库，保留仅作历史参考
 │   ├── fetch_thumbs.py              补下载 YouTube 缩略图（必做，见第四节）
 │   ├── fetch_youtube_meta.py        补抓视频页完整简介 + 绝对发布日期（必做，见第四节第2.5步）
 │   ├── fetch_video_files.py         可选：下载 YouTube 视频文件（限量）
@@ -113,22 +116,20 @@ python fetch_youtube_meta.py --ids <ID列表文件> --out <事件目录>\raw\you
 - 脚本自动走环境变量 `VIDEO_PROXY` 的代理；页面渲染出的简介会把长链接截断成 `...`，脚本改从播放器初始数据 `ytInitialPlayerResponse.videoDetails.shortDescription` 取，兼容 Shorts 页。
 - 抓不到的视频会在同目录写出 `*_fails.json`，可重试。视频页偶尔返回空，偶发失败属正常。
 
-### 第 3 步　采集 X（需要登录 cookie，仅用于搜索）
+### 第 3 步　采集 X（免登录，低风险）
 
-取 cookie：在 Edge 里登录 x.com → 按 F12 → 「应用程序」→ 「存储」→ Cookie → `https://x.com` → 找到 `auth_token` 和 `ct0` 两项，复制它们的值。
+**禁止再使用 `X_COOKIE` 和旧脚本。** 2026-12-12 账号因 cookie 采集触发风控被封；现在只走免登录镜像，且限制总量与频率。
 
 ```powershell
-$env:X_COOKIE = "auth_token=这里填auth_token的值; ct0=这里填ct0的值;"
-python scrape_x_fast.py --queries-file x_queries.txt --max 400 ^
+python scrape_x_safe.py --queries-file x_queries.txt --queries 4 --limit 40 --delay 6 ^
     --out <事件目录>\raw\x_scraped\x_multi.json
 ```
 
-- 图片和视频会并发下载到 `<事件目录>\media\images`、`media\videos`，默认位置不需要额外传参。
-- `--scrolls` 控制每条检索式向下翻多少屏（默认 16，连续 5 屏无新内容会自动停）。
-- cookie 只存在你自己的环境变量里，不要写进代码或发到群里。
-- 某些事件在 X 上检索结果很少甚至为零，属正常情况；可放宽检索式，或以 YouTube 为主。
-- 需要抓帖子下的评论时，用单检索式脚本（一次一条检索式，`--with-replies` 指定对前多少条帖子抓评论）：
-  `python playwright_scrape_v2.py --query "<检索式>" --with-replies 10 --out <事件目录>\raw\x_scraped\x_single.json --media-root <事件目录>\media`
+- 默认走 `nitter_instances.txt` 里的公共 Nitter 镜像 RSS，无需任何账号；实例失效时手工换一个可用地址。
+- 默认每条检索式最多 40 条、最多 4 条检索式、请求间隔 6 秒。不要调小 `--delay`，也不要把 `--limit` 调大。
+- 可选 `--engine snscrape`（需本机 `pip install snscrape`），按 snscrape 的 JSONL 输出解析；接口不可用时以 Nitter 为准。
+- 输出字段已兼容 `build_en_delivery.py`，但不含 X 评论；需要的评论以 YouTube 为主。
+- 若所有镜像都不可用，本轮事件就按 YouTube 单平台交付，不要为了补 X 去登录任何账号。
 
 ### 第 4 步（可选）下载视频文件
 

@@ -1,0 +1,5 @@
+# 当前可用的 Nitter 公共镜像（免登录）。实例随时可能失效，请手工核对后替换。
+# 不要一次配置太多实例，避免对同一服务高频请求。
+https://nitter.net
+https://nitter.poast.org
+https://nitter.privacyredirect.com

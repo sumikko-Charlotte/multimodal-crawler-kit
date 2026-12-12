@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""X 采集（优化版）：多检索式搜索 + 数据先落盘 + 媒体并发下载。
+"""【已停用 / DEPRECATED】本脚本依赖账号 cookie，2026-12-12 已导致账号风控。
+请勿再使用。改用 scrape_x_safe.py（免登录、低频率的 Nitter / snscrape 方案）。
+
+X 采集（优化版）：多检索式搜索 + 数据先落盘 + 媒体并发下载。
 
 优化点（解决串行下载媒体导致超时丢数据）：
 1) 搜索完立即写 x_multi.json（tweets 数据先落盘）；
@@ -33,6 +36,10 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--media-root", default=None)
     ap.add_argument("--skip-media", action="store_true")
+    ap.add_argument("--browser", default=os.environ.get("X_BROWSER", "chrome"),
+                    help="Playwright 浏览器通道：chrome / msedge")
+    ap.add_argument("--headed", action="store_true",
+                    help="有界面模式；X 搜索在无头模式下返回空，需有界面 Chrome")
     args = ap.parse_args()
 
     sys.path.insert(0, str(HERE))
@@ -54,7 +61,7 @@ def main():
     launch_kw = {"proxy": {"server": args.proxy}} if args.proxy else {}
     try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(channel="msedge", headless=True, **launch_kw)
+            browser = p.chromium.launch(channel=args.browser, headless=not args.headed, **launch_kw)
             context = browser.new_context(
                 viewport={"width": 1400, "height": 900}, locale="en-US",
                 user_agent=("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
